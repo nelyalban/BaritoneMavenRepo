@@ -136,6 +136,7 @@ There are over 100 settings available. Here are the most important ones for gene
 
 ## Core Behavior Settings
 - `allowBreak` - Allow breaking blocks (default: true)
+- `allowBreakAnyway` - Break blocks even if they're in the avoid list (default: false)
 - `allowSprint` - Allow sprinting (default: true)
 - `allowPlace` - Allow placing blocks (default: true)
 - `allowInventory` - Allow moving items in inventory (default: false)
@@ -146,7 +147,6 @@ There are over 100 settings available. Here are the most important ones for gene
 
 ## Pathing & Performance
 - `primaryTimeoutMS` - Max time for pathfinding (default: 500ms)
-- `costHeuristic` - A* heuristic value (default: 3.563)
 - `blockPlacementPenalty` - Cost penalty for placing blocks (default: 20.0)
 - `blockBreakAdditionalPenalty` - Additional cost for breaking blocks (default: 2.0)
 
@@ -223,10 +223,10 @@ This could be several things:
 ## Common Command Issues
 
 **Q: Why can I do `.goto x z` in Impact but not elsewhere?**  
-A: That's a custom command added by Impact, not a Baritone command. Use `goto x z` instead.
+A: That's a custom command added by Impact, not a Baritone command. Use `#goto x z` instead.
 
 **Q: Why can I do `-path to x z` in KAMI but not elsewhere?**  
-A: That's a KAMI-specific command. The Baritone equivalent is `goto x z`.
+A: That's a KAMI-specific command. The Baritone equivalent is `#goto x z`.
 
 ## Performance Issues
 
@@ -241,7 +241,6 @@ A: Try these settings:
 A: Adjust timeout settings:
 - Increase `primaryTimeoutMS` (default: 500ms)
 - Increase `failureTimeoutMS` (default: 2000ms)
-- Consider using `costHeuristic` > 3.563 for faster but suboptimal paths
 
 ## Building & Mining Issues
 
@@ -254,9 +253,7 @@ A: Check these settings:
 
 **Q: Mining is not working efficiently**  
 A: Consider these settings:
-- Enable `legitMine` to only mine visible ores
 - Adjust `mineScanDroppedItems` to collect drops
-- Use `backfill` to fill tunnels behind you
 - Set appropriate `blocksToAvoidBreaking` list
 
 ## Elytra Issues
