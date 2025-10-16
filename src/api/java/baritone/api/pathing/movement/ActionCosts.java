@@ -17,6 +17,8 @@
 
 package baritone.api.pathing.movement;
 
+import baritone.api.utils.Pair;
+
 public interface ActionCosts {
 
     /**
@@ -76,9 +78,14 @@ public interface ActionCosts {
         return (Math.pow(0.98, ticks) - 1) * -3.92;
     }
 
-    static double oldFormula(double ticks) {
-        return -3.92 * (99 - 49.5 * (Math.pow(0.98, ticks) + 1) - ticks);
+    static double velocity(int ticks, double distanceMultiplier, double startingVelocity) {
+        double velocity = startingVelocity;
+        for (int i = 0; i < ticks; i++) {
+            velocity = 0.98 * (velocity + distanceMultiplier);
+        }
+        return velocity;
     }
+
 
     static double distanceToTicks(double distance) {
         if (distance == 0) {
@@ -92,6 +99,49 @@ public interface ActionCosts {
                 return tickCount + tmpDistance / fallDistance;
             }
             tmpDistance -= fallDistance;
+            tickCount++;
+        }
+    }
+
+    static double distanceToTicks(double distance, double distanceMultiplier, double startingVelocity) {
+        if (distance == 0) {
+            return 0d; // Avoid 0/0 NaN
+        }
+        double tmpDistance = distance;
+        int tickCount = 0;
+        while (true) {
+            double velocity = velocity(tickCount, distanceMultiplier, startingVelocity);
+            if (tmpDistance <= velocity) {
+                return tickCount + tmpDistance / velocity;
+            }
+            tmpDistance -= velocity;
+            tickCount++;
+        }
+    }
+
+    static Pair<Double, Double> distanceToTicks(double distance, double endBlockHeight, double endBlockSpeedMultiplier, double startingVelocity) {
+        if (distance == 0) {
+            return new Pair<>(0d, startingVelocity);
+        }
+        double tmpDistance = distance;
+        int tickCount = 0;
+        boolean firstTick = true;
+        while (true) {
+            double velocity;
+            if (tmpDistance < endBlockHeight) {
+                if (firstTick) {
+                    firstTick = false;
+                    velocity = velocity(tickCount, 0.08d, startingVelocity) * endBlockSpeedMultiplier;
+                } else {
+                    velocity = 0.0784d * endBlockSpeedMultiplier;
+                }
+            } else {
+                velocity = velocity(tickCount, 0.08d, startingVelocity);
+            }
+            if (tmpDistance <= velocity) {
+                return new Pair<>(tickCount + tmpDistance / velocity, velocity);
+            }
+            tmpDistance -= velocity;
             tickCount++;
         }
     }

@@ -19,28 +19,32 @@ package baritone.pathing.movement.movements;
 
 import baritone.Baritone;
 import baritone.api.IBaritone;
+import baritone.api.pathing.movement.ActionCosts;
 import baritone.api.pathing.movement.MovementStatus;
 import baritone.api.utils.BetterBlockPos;
+import baritone.api.utils.Pair;
 import baritone.api.utils.RotationUtils;
 import baritone.api.utils.input.Input;
-import baritone.pathing.movement.CalculationContext;
-import baritone.pathing.movement.Movement;
-import baritone.pathing.movement.MovementHelper;
-import baritone.pathing.movement.MovementState;
+import baritone.pathing.clutch.Clutch;
+import baritone.pathing.clutch.ClutchUtils;
+import baritone.pathing.movement.*;
 import baritone.utils.BlockStateInterface;
+import baritone.utils.pathing.MutableClutchResult;
 import baritone.utils.pathing.MutableMoveResult;
 import com.google.common.collect.ImmutableSet;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Set;
 
 public class MovementDescend extends Movement {
-
     private int numTicks = 0;
     public boolean forceSafeMode = false;
 
@@ -78,6 +82,10 @@ public class MovementDescend extends Movement {
     }
 
     public static void cost(CalculationContext context, int x, int y, int z, int destX, int destZ, MutableMoveResult res) {
+        cost(context, x, y, z, destX, destZ, res, null);
+    }
+
+    public static void cost(CalculationContext context, int x, int y, int z, int destX, int destZ, MutableMoveResult res, MutableClutchResult clutchResult) {
         double totalCost = 0;
         BlockState destDown = context.get(destX, y - 1, destZ);
         totalCost += MovementHelper.getMiningDurationTicks(context, destX, y - 1, destZ, destDown, false);
@@ -110,13 +118,10 @@ public class MovementDescend extends Movement {
 
         BlockState below = context.get(destX, y - 2, destZ);
         if (!MovementHelper.canWalkOn(context, destX, y - 2, destZ, below)) {
-            dynamicFallCost(context, x, y, z, destX, destZ, totalCost, below, res);
+            dynamicFallCost(context, x, y, z, destX, destZ, totalCost, below, res, clutchResult);
             return;
         }
 
-        if (destDown.getBlock() == Blocks.LADDER || destDown.getBlock() == Blocks.VINE) {
-            return;
-        }
         if (MovementHelper.canUseFrostWalker(context, destDown)) { // no need to check assumeWalkOnWater
             return; // the water will freeze when we try to walk into it
         }
@@ -134,92 +139,133 @@ public class MovementDescend extends Movement {
         res.cost = totalCost;
     }
 
-    public static boolean dynamicFallCost(CalculationContext context, int x, int y, int z, int destX, int destZ, double frontBreak, BlockState below, MutableMoveResult res) {
+    public static void dynamicFallCost(CalculationContext context, int x, int y, int z, int destX, int destZ, double frontBreak, BlockState below, MutableMoveResult res, MutableClutchResult clutchRes) {
         if (frontBreak != 0 && context.get(destX, y + 2, destZ).getBlock() instanceof FallingBlock) {
             // if frontBreak is 0 we can actually get through this without updating the falling block and making it actually fall
             // but if frontBreak is nonzero, we're breaking blocks in front, so don't let anything fall through this column,
             // and potentially replace the water we're going to fall into
-            return false;
+            return;
         }
         if (!MovementHelper.canWalkThrough(context, destX, y - 2, destZ, below)) {
-            return false;
+            return;
         }
-        double costSoFar = 0;
+        LocalPlayer player = context.getBaritone().getPlayerContext().player();
+        if (context.considerPotionEffects && context.activeEffects.containsKey(MobEffects.LEVITATION)) {
+            return;
+        }
+        double tentativeCost = WALK_OFF_BLOCK_COST + frontBreak;
+        double aboveBlockCost = -1.0;
+        boolean aboveBlockPriority = true;
+        double velocity = 0.0;
         int effectiveStartHeight = y;
-        for (int fallHeight = 3; true; fallHeight++) {
-            int newY = y - fallHeight;
-            if (newY < context.world.getMinBuildHeight()) {
-                // when pathing in the end, where you could plausibly fall into the void
-                // this check prevents it from getting the block at y=(below whatever the minimum height is) and crashing
-                return false;
-            }
-            boolean reachedMinimum = fallHeight >= context.minFallHeight;
+        int newY;
+        for (int fallHeight = context.minFallHeight; (newY = y - fallHeight) >= context.world.getMinBuildHeight(); fallHeight++) {
             BlockState ontoBlock = context.get(destX, newY, destZ);
-            int unprotectedFallHeight = fallHeight - (y - effectiveStartHeight); // equal to fallHeight - y + effectiveFallHeight, which is equal to -newY + effectiveFallHeight, which is equal to effectiveFallHeight - newY
-            double tentativeCost = WALK_OFF_BLOCK_COST + FALL_N_BLOCKS_COST[unprotectedFallHeight] + frontBreak + costSoFar;
-            if (reachedMinimum && MovementHelper.isWater(ontoBlock)) {
-                if (!MovementHelper.canWalkThrough(context, destX, newY, destZ, ontoBlock)) {
-                    return false;
+            if (MovementHelper.canWalkThrough(context, destX, newY, destZ, ontoBlock) && !ClutchUtils.isClutchBlock(ontoBlock)) {
+                if (aboveBlockCost != -1.0) {
+                    tentativeCost += aboveBlockCost;
+                    aboveBlockCost = -1.0;
+                    aboveBlockPriority = true;
                 }
-                if (context.assumeWalkOnWater) {
-                    return false; // TODO fix
-                }
-                if (MovementHelper.isFlowing(destX, newY, destZ, ontoBlock, context.bsi)) {
-                    return false; // TODO flowing check required here?
-                }
-                if (!MovementHelper.canWalkOn(context, destX, newY - 1, destZ)) {
-                    // we could punch right through the water into something else
-                    return false;
-                }
-                // found a fall into water
-                res.x = destX;
-                res.y = newY;
-                res.z = destZ;
-                res.cost = tentativeCost;// TODO incorporate water swim up cost?
-                return false;
-            }
-            if (reachedMinimum && context.allowFallIntoLava && MovementHelper.isLava(ontoBlock)) {
-                // found a fall into lava
-                res.x = destX;
-                res.y = newY;
-                res.z = destZ;
-                res.cost = tentativeCost;
-                return false;
-            }
-            if (unprotectedFallHeight <= 11 && (ontoBlock.getBlock() == Blocks.VINE || ontoBlock.getBlock() == Blocks.LADDER)) {
-                // if fall height is greater than or equal to 11, we don't actually grab on to vines or ladders. the more you know
-                // this effectively "resets" our falling speed
-                costSoFar += FALL_N_BLOCKS_COST[unprotectedFallHeight - 1];// we fall until the top of this block (not including this block)
-                costSoFar += LADDER_DOWN_ONE_COST;
-                effectiveStartHeight = newY;
                 continue;
             }
-            if (MovementHelper.canWalkThrough(context, destX, newY, destZ, ontoBlock)) {
-                continue;
-            }
-            if (!MovementHelper.canWalkOn(context, destX, newY, destZ, ontoBlock)) {
-                return false;
-            }
-            if (MovementHelper.isBottomSlab(ontoBlock)) {
-                return false; // falling onto a half slab is really glitchy, and can cause more fall damage than we'd expect
-            }
-            if (reachedMinimum && unprotectedFallHeight <= context.maxFallHeightNoWater + 1) {
-                // fallHeight = 4 means onto.up() is 3 blocks down, which is the max
+            int unprotectedFallHeight = effectiveStartHeight - 1 - newY;
+            if (context.considerPotionEffects && context.activeEffects.containsKey(MobEffects.SLOW_FALLING)) {
+                res.cost = tentativeCost + ActionCosts.distanceToTicks(unprotectedFallHeight, 0.01, velocity);
                 res.x = destX;
                 res.y = newY + 1;
                 res.z = destZ;
-                res.cost = tentativeCost;
-                return false;
+                break;
             }
-            if (reachedMinimum && context.hasWaterBucket && unprotectedFallHeight <= context.maxFallHeightBucket + 1) {
-                res.x = destX;
-                res.y = newY + 1;// this is the block we're falling onto, so dest is +1
-                res.z = destZ;
-                res.cost = tentativeCost + context.placeBucketCost();
-                return true;
-            } else {
-                return false;
+            VoxelShape shape = ontoBlock.getCollisionShape(context.bsi.access, new BetterBlockPos(destX, newY, destZ));
+            if (unprotectedFallHeight + (!shape.isEmpty() && shape.bounds().maxY < 1 ? 1 : 0) <= context.maxFallHeightNoClutch && // Minecraft will round fall damage up
+                    MovementHelper.canWalkOn(context, destX, newY, destZ, ontoBlock)) {
+                // fallHeight = 4 means onto.up() is 3 blocks down, which is the max
+                double newCost = tentativeCost + ActionCosts.distanceToTicks(unprotectedFallHeight, 0.08, velocity);
+                if (newCost < res.cost) {
+                    res.cost = newCost;
+                    res.x = destX;
+                    res.y = newY + 1;
+                    res.z = destZ;
+                }
+                break;
             }
+            BlockState aboveBlock = context.get(destX, newY + 1, destZ);
+            Clutch nonSolidClutchBlock = null;
+            if (unprotectedFallHeight > context.maxFallHeightNoClutch) {
+                for (Clutch clutch : ClutchUtils.CLUTCHES) {
+                    if (clutch.compare(ontoBlock) &&
+                            clutch.getFallDamage(unprotectedFallHeight) <= context.maxFallHeightNoClutch) {
+                        if (clutch.isSolid(context)) {
+                            double newCost = tentativeCost + clutch.getCost(unprotectedFallHeight, 1.0, velocity).first() + clutch.getAdditionalCost();
+                            if (newCost < res.cost) {
+                                res.cost = newCost;
+                                res.x = destX;
+                                res.y = newY + 1;// this is the block we're falling onto, so dest is +1
+                                res.z = destZ;
+                                if (clutchRes != null) {
+                                    clutchRes.clutch = clutch;
+                                }
+                            }
+                        } else {
+                            nonSolidClutchBlock = clutch;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (unprotectedFallHeight - 1 <= context.maxFallHeightClutch &&
+                    context.allowPlace &&
+                    !context.isPossiblyProtected(destX, newY + 1, destZ) &&
+                    context.worldBorder.canPlaceAt(destX, destZ) &&
+                    MovementHelper.isReplaceable(destX, newY + 1, destZ, aboveBlock, context.bsi) &&
+                    !aboveBlock.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
+                for (Clutch clutch : ClutchUtils.CLUTCHES) {
+                    ItemStack item = clutch.getClutchingItem(context);
+                    if (clutch.getFallDamage(unprotectedFallHeight - 1) <= context.maxFallHeightNoClutch &&
+                            clutch.isPlaceable(context, destX, newY, destZ, ontoBlock) &&
+                            item != null) {
+                        double newCost = tentativeCost + context.placeBlockCost;
+                        if (clutch.isSolid(context)) {
+                            newCost += ActionCosts.distanceToTicks(unprotectedFallHeight, 0.08, velocity) + clutch.getAdditionalCost();
+                        } else if (MovementHelper.canWalkOn(context, destX, newY, destZ, ontoBlock)) {
+                            newCost += clutch.getCost(unprotectedFallHeight, 1.0, velocity).first();
+                        } else {
+                            continue;
+                        }
+                        if (newCost < res.cost) {
+                            res.cost = newCost;
+                            res.x = destX;
+                            res.y = newY + 2;
+                            res.z = destZ;
+                            if (clutchRes != null) {
+                                clutchRes.clutch = clutch;
+                                clutchRes.item = item;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            if (nonSolidClutchBlock != null) {
+                Pair<Double, Double> fallCostAndVelocity = nonSolidClutchBlock.getCost(unprotectedFallHeight, 1.0, velocity);
+                if (aboveBlockCost != -1.0 && aboveBlockPriority) {
+                    tentativeCost += aboveBlockCost;
+                    aboveBlockCost = fallCostAndVelocity.first();
+                } else {
+                    tentativeCost += fallCostAndVelocity.first();
+                    aboveBlockCost = nonSolidClutchBlock.slowsOnTopBlock() ? fallCostAndVelocity.first() : -1.0; // A cost of -1 means that we use the bottom block cost instead
+                }
+                aboveBlockPriority = nonSolidClutchBlock.topBlockPriority();
+                if (res.cost > tentativeCost) {
+                    velocity = fallCostAndVelocity.second();
+                    effectiveStartHeight = newY;
+                    continue;
+                } else {
+                    break;
+                }
+            }
+            break;
         }
     }
 

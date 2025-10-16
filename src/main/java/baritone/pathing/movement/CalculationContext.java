@@ -27,9 +27,8 @@ import baritone.utils.ToolSet;
 import baritone.utils.pathing.BetterWorldBorder;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
@@ -38,6 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static baritone.api.pathing.movement.ActionCosts.COST_INF;
 
@@ -46,19 +46,16 @@ import static baritone.api.pathing.movement.ActionCosts.COST_INF;
  * @since 8/7/2018
  */
 public class CalculationContext {
-
-    private static final ItemStack STACK_BUCKET_WATER = new ItemStack(Items.WATER_BUCKET);
-
     public final boolean safeForThreadedUse;
     public final IBaritone baritone;
     public final Level world;
     public final WorldData worldData;
     public final BlockStateInterface bsi;
     public final ToolSet toolSet;
-    public final boolean hasWaterBucket;
+    public final boolean allowPlace;
     public final boolean hasThrowaway;
     public final boolean canSprint;
-    protected final double placeBlockCost; // protected because you should call the function instead
+    public double placeBlockCost;
     public final boolean allowBreak;
     public final List<Block> allowBreakAnyway;
     public final boolean allowParkour;
@@ -72,8 +69,8 @@ public class CalculationContext {
     public final boolean allowDiagonalAscend;
     public final boolean allowDownward;
     public int minFallHeight;
-    public int maxFallHeightNoWater;
-    public final int maxFallHeightBucket;
+    public int maxFallHeightNoClutch;
+    public final int maxFallHeightClutch;
     public final double waterWalkSpeed;
     public final double breakBlockAdditionalCost;
     public double backtrackCostFavoringCoefficient;
@@ -81,6 +78,8 @@ public class CalculationContext {
     public final double walkOnWaterOnePenalty;
     public final boolean allowWalkOnMagmaBlocks;
     public final BetterWorldBorder worldBorder;
+    public final boolean considerPotionEffects;
+    public final Map<MobEffect, MobEffectInstance> activeEffects;
 
     public final PrecomputedData precomputedData;
 
@@ -97,8 +96,8 @@ public class CalculationContext {
         this.worldData = (WorldData) baritone.getPlayerContext().worldData();
         this.bsi = new BlockStateInterface(baritone.getPlayerContext(), forUseOnAnotherThread);
         this.toolSet = new ToolSet(player);
-        this.hasThrowaway = Baritone.settings().allowPlace.value && ((Baritone) baritone).getInventoryBehavior().hasGenericThrowaway();
-        this.hasWaterBucket = Baritone.settings().allowWaterBucketFall.value && Inventory.isHotbarSlot(player.getInventory().findSlotMatchingItem(STACK_BUCKET_WATER)) && world.dimension() != Level.NETHER;
+        this.allowPlace = Baritone.settings().allowPlace.value;
+        this.hasThrowaway = ((Baritone) baritone).getInventoryBehavior().hasGenericThrowaway();
         this.canSprint = Baritone.settings().allowSprint.value && player.getFoodData().getFoodLevel() > 6;
         this.placeBlockCost = Baritone.settings().blockPlacementPenalty.value;
         this.allowBreak = Baritone.settings().allowBreak.value;
@@ -114,8 +113,8 @@ public class CalculationContext {
         this.allowDiagonalAscend = Baritone.settings().allowDiagonalAscend.value;
         this.allowDownward = Baritone.settings().allowDownward.value;
         this.minFallHeight = 3; // Minimum fall height used by MovementFall
-        this.maxFallHeightNoWater = Baritone.settings().maxFallHeightNoWater.value;
-        this.maxFallHeightBucket = Baritone.settings().maxFallHeightBucket.value;
+        this.maxFallHeightNoClutch = Baritone.settings().maxFallHeightNoClutch.value;
+        this.maxFallHeightClutch = Baritone.settings().maxFallHeightClutch.value;
         int depth = EnchantmentHelper.getDepthStrider(player);
         if (depth > 3) {
             depth = 3;
@@ -131,6 +130,8 @@ public class CalculationContext {
         // because if some movements are calculated one way and others are calculated another way,
         // then you get a wildly inconsistent path that isn't optimal for either scenario.
         this.worldBorder = new BetterWorldBorder(world.getWorldBorder());
+        this.considerPotionEffects = Baritone.settings().considerPotionEffects.value;
+        this.activeEffects = Map.copyOf(player.getActiveEffectsMap());
     }
 
     public final IBaritone getBaritone() {
@@ -154,7 +155,7 @@ public class CalculationContext {
     }
 
     public double costOfPlacingAt(int x, int y, int z, BlockState current) {
-        if (!hasThrowaway) { // only true if allowPlace is true, see constructor
+        if (!allowPlace || !hasThrowaway) {
             return COST_INF;
         }
         if (isPossiblyProtected(x, y, z)) {
@@ -180,10 +181,6 @@ public class CalculationContext {
             return COST_INF;
         }
         return 1;
-    }
-
-    public double placeBucketCost() {
-        return placeBlockCost; // shrug
     }
 
     public boolean isPossiblyProtected(int x, int y, int z) {
