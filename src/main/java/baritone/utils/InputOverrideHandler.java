@@ -43,12 +43,12 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
      */
     private final Map<Input, Boolean> inputForceStateMap = new HashMap<>();
 
-    private final BlockBreakHelper blockBreakHelper;
+    private final LeftClickHelper leftClickHelper;
     private final BlockPlaceHelper blockPlaceHelper;
 
     public InputOverrideHandler(Baritone baritone) {
         super(baritone);
-        this.blockBreakHelper = new BlockBreakHelper(baritone.getPlayerContext());
+        this.leftClickHelper = new LeftClickHelper(baritone.getPlayerContext());
         this.blockPlaceHelper = new BlockPlaceHelper(baritone.getPlayerContext());
     }
 
@@ -59,8 +59,8 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
      * @return Whether or not it is being forced down
      */
     @Override
-    public final boolean isInputForcedDown(Input input) {
-        return input == null ? false : this.inputForceStateMap.getOrDefault(input, false);
+    public boolean isInputForcedDown(Input input) {
+        return input != null && this.inputForceStateMap.getOrDefault(input, false);
     }
 
     /**
@@ -70,7 +70,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
      * @param forced Whether or not the state is being forced
      */
     @Override
-    public final void setInputForceState(Input input, boolean forced) {
+    public void setInputForceState(Input input, boolean forced) {
         this.inputForceStateMap.put(input, forced);
     }
 
@@ -78,19 +78,23 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
      * Clears the override state for all keys
      */
     @Override
-    public final void clearAllKeys() {
+    public void clearAllKeys() {
         this.inputForceStateMap.clear();
     }
 
     @Override
-    public final void onTick(TickEvent event) {
+    public void onTick(TickEvent event) {
         if (event.getType() == TickEvent.Type.OUT) {
             return;
+        }
+
+        if (baritone.getAttackProcess().isAttacking()) {
+            setInputForceState(Input.CLICK_LEFT, true);
         }
         if (isInputForcedDown(Input.CLICK_LEFT)) {
             setInputForceState(Input.CLICK_RIGHT, false);
         }
-        blockBreakHelper.tick(isInputForcedDown(Input.CLICK_LEFT));
+        leftClickHelper.tick(isInputForcedDown(Input.CLICK_LEFT));
         blockPlaceHelper.tick(isInputForcedDown(Input.CLICK_RIGHT));
 
         if (inControl()) {
@@ -116,7 +120,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         return baritone.getPathingBehavior().isPathing() || baritone != BaritoneAPI.getProvider().getPrimaryBaritone();
     }
 
-    public BlockBreakHelper getBlockBreakHelper() {
-        return blockBreakHelper;
+    public LeftClickHelper getLeftClickHelper() {
+        return leftClickHelper;
     }
 }

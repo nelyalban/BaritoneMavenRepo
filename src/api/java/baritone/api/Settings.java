@@ -412,6 +412,26 @@ public final class Settings {
     public final Setting<Integer> blockBreakSpeed = new Setting<>(6);
 
     /**
+     * Determines if Baritone waits for the attack cooldown to recharge completely before attacking
+     */
+    public final Setting<Boolean> timedAttacks = new Setting<>(true);
+
+    /**
+     * Determines how many ticks between left clicks are allowed.
+     */
+    public final Setting<Integer> leftClickSpeed = new Setting<>(6);
+
+    /**
+     * Assume external aiming functionality
+     */
+    public final Setting<Boolean> assumeExternalAutoAim = new Setting<>(false);
+
+    /**
+     * Assume external attacking functionality
+     */
+    public final Setting<Boolean> assumeExternalKillAura = new Setting<>(false);
+
+    /**
      * How many degrees to randomize the pitch and yaw every tick. Set to 0 to disable
      */
     public final Setting<Double> randomLooking = new Setting<>(0.01d);
@@ -1233,6 +1253,22 @@ public final class Settings {
     public final Setting<Double> followOffsetDistance = new Setting<>(0D);
 
     /**
+     * The actual GoalNear is set to circle around your selected entity instead of remaining in one place.
+     * This disregards {@link #followOffsetDirection} when enabled.
+     */
+    public final Setting<Boolean> followCircle = new Setting<>(false);
+
+    /**
+     * The yaw amount the target is shifted by
+     */
+    public final Setting<Float> followCircleIncrement = new Setting<>(90F);
+
+    /**
+     * The chance every tick that the follow circle direction is switched from 0 to 100
+     */
+    public final Setting<Double> followCircleSwitchDirectionChance = new Setting<>(2.5D);
+
+    /**
      * The actual GoalNear is set in this direction from the entity you're following. This value is in degrees.
      */
     public final Setting<Float> followOffsetDirection = new Setting<>(0F);
@@ -1246,6 +1282,13 @@ public final class Settings {
      * The maximum distance to the entity you're following
      */
     public final Setting<Integer> followTargetMaxDistance = new Setting<>(0);
+
+    /**
+     * The distance until you start locking on and attacking entities.
+     * <p>
+     * This doesn't change the direction you go, just the direction you face.
+     */
+    public final Setting<Double> entityAttackRadius = new Setting<>(0D);
 
     /**
      * Turn this on if your exploration filter is enormous, you don't want it to check if it's done,
