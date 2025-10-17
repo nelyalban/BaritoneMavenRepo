@@ -98,8 +98,15 @@ public final class Settings {
     public final Setting<Integer> ticksBetweenInventoryMoves = new Setting<>(1);
 
     /**
-     * Come to a halt before doing any inventory moves. Intended for anticheat such as 2b2t
+     * Come to a halt if inventory opens. Intended for anticheat such as 2b2t
      */
+    public final Setting<Boolean> stopWhenInventoryOpen = new Setting<>(false);
+
+    /**
+     * Just here so mods that use the API don't break. Does nothing.
+     */
+    @Deprecated
+    @JavaOnly
     public final Setting<Boolean> inventoryMoveOnlyIfStationary = new Setting<>(false);
 
     /**
